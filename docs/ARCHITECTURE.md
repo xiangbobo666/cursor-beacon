@@ -67,7 +67,7 @@ isProject: false
 1. `~/.cursor/plans/*.plan.md`
 2. 每个已打开 workspace 的 `.cursor/plans/*.plan.md`（workspace 列表来自最近 hook 的 `workspace_roots`）
 
-「活动 plan」= 能匹配到某会话工作区（路径前缀或计划正文提到工作区名）且 todos 未全部 completed 的文件。**同一文件只挂一个 conversation**：同项目两个 session 只允许一行带进度。匹配不上的全局 plan（`~/.cursor/plans/`）单独成行。全部 completed 的 plan 只用来触发一次 `plan_all_done`。未选中的会话必须摘掉旧 plan。
+「活动 plan」= 能匹配到某会话工作区（路径前缀或计划正文提到工作区名）且 todos 未全部 completed 的文件。**同一文件只挂一个 conversation**：同项目两个 session 只允许一行带进度。新 session 不能因为同仓库就继承上一份计划；只有该聊天开始之后文件被写过，才允许认领。匹配不上的全局 plan（`~/.cursor/plans/`）在**没有**正在跑的 hook 会话时单独成行（不装 hook 仍能看见进度）；已有聊天在跑时，过期的 `in_progress` 不得再造假行。全部 completed 的 plan 只用来触发一次 `plan_all_done`，且不得贴到从未执行过它的会话。未选中的会话必须摘掉旧 plan。
 
 ## Hook 安装
 

@@ -157,7 +157,7 @@ public struct SessionSnapshot: Codable, Equatable, Sendable, Identifiable {
         if let plan {
             return plan.name
         }
-        return workspaceName ?? label
+        return label
     }
 
     public var displaySubtitle: String? {
@@ -182,6 +182,11 @@ public struct SessionSnapshot: Codable, Equatable, Sendable, Identifiable {
             "desktop",
             "documents",
             "downloads",
+            "workspace",
+            "project",
+            "source",
+            "repo",
+            "code",
         ]
         return !blocked.contains(name.lowercased())
     }

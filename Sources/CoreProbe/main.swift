@@ -154,14 +154,104 @@ check(bound.snapshot().sessions.contains(where: { $0.plan?.fractionText == "1/2"
 check(!bound.snapshot().sessions.contains(where: { $0.displayTitle == BeaconPaths.home.lastPathComponent }), "does not invent home-folder session")
 check(!bound.snapshot().sessions.contains(where: { $0.plan?.name == "Stage 1 Scene" }), "completed leftover plan is not a fake row")
 
-let twin = StatusEngine()
-twin.apply(event(.turnCompleted, stop: .completed, conversationID: "gen-old", workspace: "/tmp/Genesis+Harness"))
-twin.apply(event(.promptSubmitted, conversationID: "gen-new", workspace: "/tmp/Genesis+Harness"))
-twin.apply(plans: [globalPlan])
-let twinPlanRows = twin.snapshot().sessions.filter { $0.plan?.name == "Stage 2 Controller" }
-check(twinPlanRows.count == 1, "same project two sessions share one plan row")
-check(twinPlanRows.first?.conversationID == "gen-new", "running session owns the plan")
-check(twin.snapshot().sessions.first { $0.conversationID == "gen-old" }?.plan == nil, "finished twin session has no plan copy")
+let twinNow = Date(timeIntervalSince1970: 20_000)
+let twin = StatusEngine { twinNow }
+twin.apply(event(.promptSubmitted, at: twinNow, conversationID: "gen-old", workspace: "/tmp/Genesis+Harness"))
+let twinPlan = PlanDocument(
+    path: BeaconPaths.userPlans.appendingPathComponent("stage_2.plan.md").path,
+    name: "Stage 2 Controller",
+    todos: [
+        PlanTodo(id: "a", content: "done", status: .completed),
+        PlanTodo(id: "b", content: "开可交互窗口演示", status: .inProgress),
+    ],
+    modifiedAt: twinNow,
+    overview: "Genesis pick-lift",
+    searchText: "Stage 2 Controller Genesis+Harness genesis_harness pick-lift"
+)
+twin.apply(plans: [twinPlan])
+twin.apply(event(.turnCompleted, stop: .completed, at: twinNow, conversationID: "gen-old", workspace: "/tmp/Genesis+Harness"))
+let twinLater = twinNow.addingTimeInterval(15)
+twin.apply(event(.promptSubmitted, at: twinLater, conversationID: "gen-new", workspace: "/tmp/Genesis+Harness"))
+twin.apply(plans: [twinPlan])
+let twinSnapshot = twin.snapshot(at: twinLater)
+let twinPlanRows = twinSnapshot.sessions.filter { $0.plan?.name == "Stage 2 Controller" }
+check(twinPlanRows.count <= 1, "same project two sessions share one plan row")
+check(twinSnapshot.sessions.first { $0.conversationID == "gen-new" }?.plan == nil, "new session does not inherit leftover plan")
+check(twinPlanRows.first?.conversationID != "gen-new", "running new session does not steal unchanged plan")
+
+var leftoverNow = Date(timeIntervalSince1970: 40_000)
+let leftoverEngine = StatusEngine { leftoverNow }
+let staleStage2 = PlanDocument(
+    path: BeaconPaths.userPlans.appendingPathComponent("stage_2.plan.md").path,
+    name: "Stage 2 Controller",
+    todos: [
+        PlanTodo(id: "a", content: "done", status: .completed),
+        PlanTodo(id: "visual-gate", content: "开可交互窗口演示 pick-lift，等用户亲眼确认效果", status: .inProgress),
+    ],
+    modifiedAt: leftoverNow,
+    overview: "Genesis pick-lift",
+    searchText: "Stage 2 Controller Genesis+Harness genesis_harness pick-lift"
+)
+leftoverNow = leftoverNow.addingTimeInterval(3_600)
+leftoverEngine.apply(event(.promptSubmitted, at: leftoverNow, conversationID: "fresh", workspace: "/tmp/Genesis+Harness"))
+leftoverEngine.apply(plans: [staleStage2])
+let leftoverSnap = leftoverEngine.snapshot(at: leftoverNow)
+check(leftoverSnap.sessions.count == 1, "stale Stage 2 does not add a fake row")
+check(leftoverSnap.sessions.first?.conversationID == "fresh", "only the live chat remains")
+check(leftoverSnap.plan == nil, "stale unmatched Stage 2 is hidden while a chat runs")
+check(!leftoverSnap.sessions.contains(where: { $0.plan?.name == "Stage 2 Controller" }), "Stage 2 leftover is not on HUD")
+
+var stageNow = Date(timeIntervalSince1970: 30_000)
+let stage = StatusEngine { stageNow }
+stage.apply(event(.promptSubmitted, at: stageNow, conversationID: "old", workspace: "/tmp/Genesis+Harness"))
+let stage3 = PlanDocument(
+    path: BeaconPaths.userPlans.appendingPathComponent("stage_3.plan.md").path,
+    name: "Stage 3 World Evaluator",
+    todos: (1...6).map { PlanTodo(id: "t\($0)", content: "Step \($0)", status: .completed) },
+    modifiedAt: stageNow,
+    overview: "Genesis evaluator",
+    searchText: "Stage 3 World Evaluator Genesis+Harness genesis_harness"
+)
+stage.apply(plans: [stage3])
+stage.apply(event(.turnCompleted, stop: .completed, at: stageNow, conversationID: "old", workspace: "/tmp/Genesis+Harness"))
+stageNow = stageNow.addingTimeInterval(45)
+stage.apply(event(.promptSubmitted, at: stageNow, conversationID: "fresh", workspace: "/tmp/Genesis+Harness"))
+stage.apply(plans: [stage3])
+check(stage.snapshot(at: stageNow).sessions.first { $0.conversationID == "fresh" }?.plan == nil, "completed Stage 3 does not follow a new chat")
+
+let follow = StatusEngine { stageNow }
+follow.apply(event(.promptSubmitted, at: stageNow, conversationID: "same", workspace: "/tmp/Genesis+Harness"))
+let stage3Running = PlanDocument(
+    path: stage3.path,
+    name: stage3.name,
+    todos: [
+        PlanTodo(id: "t1", content: "Step 1", status: .completed),
+        PlanTodo(id: "t2", content: "Step 2", status: .completed),
+        PlanTodo(id: "t3", content: "Step 3", status: .completed),
+        PlanTodo(id: "t4", content: "Step 4", status: .completed),
+        PlanTodo(id: "t5", content: "Step 5", status: .completed),
+        PlanTodo(id: "t6", content: "Step 6", status: .inProgress),
+    ],
+    modifiedAt: stageNow,
+    overview: stage3.overview,
+    searchText: stage3.searchText
+)
+follow.apply(plans: [stage3Running])
+let stage3Done = PlanDocument(
+    path: stage3.path,
+    name: stage3.name,
+    todos: stage3.todos,
+    modifiedAt: stageNow.addingTimeInterval(1),
+    overview: stage3.overview,
+    searchText: stage3.searchText
+)
+follow.apply(plans: [stage3Done])
+check(follow.snapshot(at: stageNow).plan?.fractionText == "6/6", "same session shows just-finished plan")
+stageNow = stageNow.addingTimeInterval(5)
+follow.apply(event(.promptSubmitted, at: stageNow, conversationID: "same", workspace: "/tmp/Genesis+Harness"))
+follow.apply(plans: [stage3Done])
+check(follow.snapshot(at: stageNow).plan == nil, "next prompt in same session drops completed plan")
+check(follow.snapshot(at: stageNow).light == .running, "next prompt is running without leftover 6/6")
 
 do {
     let existing = """

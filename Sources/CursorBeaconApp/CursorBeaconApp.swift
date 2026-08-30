@@ -4,21 +4,24 @@ import SwiftUI
 @main
 struct CursorBeaconApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @StateObject private var model = AppModel()
 
     var body: some Scene {
-        MenuBarExtra {
-            MenuContent(model: model)
-        } label: {
-            MenuBarLabel(snapshot: model.snapshot)
-                .onAppear { model.start() }
+        Settings {
+            EmptyView()
         }
-        .menuBarExtraStyle(.menu)
     }
 }
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var model: AppModel?
+    private var statusItem: StatusItemController?
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        let model = AppModel()
+        model.start()
+        self.model = model
+        self.statusItem = StatusItemController(model: model)
     }
 }

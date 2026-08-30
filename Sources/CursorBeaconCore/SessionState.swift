@@ -7,6 +7,7 @@ struct SessionState: Equatable, Sendable {
     var conversationID: String?
     var workspaceRoots: [String] = []
     var plan: PlanProgress?
+    var startedAt = Date.distantPast
     var lastEventAt = Date.distantPast
     var lastTransitionAt = Date.distantPast
     var lastStopCompleted = false
@@ -17,6 +18,9 @@ struct SessionState: Equatable, Sendable {
     }
 
     mutating func apply(_ event: BeaconEvent, at now: Date) {
+        if startedAt == .distantPast {
+            startedAt = now
+        }
         lastEventAt = now
         if let id = event.conversationID, !id.isEmpty {
             conversationID = id
@@ -29,6 +33,9 @@ struct SessionState: Equatable, Sendable {
         case .promptSubmitted:
             lastStopCompleted = false
             awaitingPlanBuild = false
+            if plan?.isAllComplete == true {
+                plan = nil
+            }
             transition(to: .running, reason: "prompt_submitted", at: now, force: true)
         case .toolStarted:
             lastStopCompleted = false
@@ -60,6 +67,9 @@ struct SessionState: Equatable, Sendable {
     }
 
     mutating func apply(plan document: PlanDocument, at now: Date) {
+        if startedAt == .distantPast {
+            startedAt = now
+        }
         let next = document.progress
         if plan == next {
             return

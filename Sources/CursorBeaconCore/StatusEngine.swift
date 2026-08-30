@@ -38,11 +38,12 @@ public final class StatusEngine: @unchecked Sendable {
     public func apply(plan document: PlanDocument) {
         let now = clock()
         let targets = resolvePlanTargets(document)
-        if targets.isEmpty, let fallback = lastSessionID {
-            var session = sessions[fallback] ?? SessionState(id: fallback)
-            session.apply(plan: document, at: now)
-            sessions[fallback] = session
-            return
+        if targets.isEmpty, let fallback = lastSessionID, var session = sessions[fallback] {
+            if sessionCanClaim(session, document: document, allowClockSlack: true) {
+                session.apply(plan: document, at: now)
+                sessions[fallback] = session
+                return
+            }
         }
         apply(plans: [document])
     }
@@ -69,6 +70,7 @@ public final class StatusEngine: @unchecked Sendable {
             let targets = resolvePlanTargets(document)
             if targets.isEmpty {
                 guard !document.progress.isAllComplete else { continue }
+                guard shouldSurfaceUnmatchedPlan(document) else { continue }
                 let id = "plan:\(document.path)"
                 unmatchedIDs.insert(id)
                 var session = sessions[id] ?? SessionState(id: id)
@@ -96,6 +98,10 @@ public final class StatusEngine: @unchecked Sendable {
                 if let path = sessions[key]?.plan?.path, boundPaths.contains(path) {
                     sessions.removeValue(forKey: key)
                 }
+                continue
+            }
+            if key.hasPrefix("plan:") {
+                sessions.removeValue(forKey: key)
                 continue
             }
             guard var session = sessions[key], session.plan != nil else { continue }
@@ -188,22 +194,66 @@ public final class StatusEngine: @unchecked Sendable {
         let candidates = ids.compactMap { sessions[$0] }
         guard !candidates.isEmpty else { return nil }
 
-        let active = candidates.filter { $0.light == .running || $0.light == .needsYou }
         if let sticky = candidates.first(where: { $0.plan?.path == document.path }) {
-            if (sticky.light == .done || sticky.light == .idle),
-               let other = active.filter({ $0.id != sticky.id }).max(by: { $0.lastEventAt < $1.lastEventAt }) {
-                return other.id
+            if sticky.light == .done || sticky.light == .idle {
+                let writers = candidates.filter { session in
+                    session.id != sticky.id && sessionCanClaim(session, document: document, allowClockSlack: false)
+                }
+                let activeWriters = writers.filter { $0.light == .running || $0.light == .needsYou }
+                let pool = activeWriters.isEmpty ? writers.filter { $0.light != .idle } : activeWriters
+                if let other = pool.max(by: { $0.lastEventAt < $1.lastEventAt }) {
+                    return other.id
+                }
             }
             return sticky.id
         }
 
-        let pool = active.isEmpty ? candidates : active
+        let eligible = candidates.filter { sessionCanClaim($0, document: document, allowClockSlack: true) }
+        guard !eligible.isEmpty else { return nil }
+        let active = eligible.filter { $0.light == .running || $0.light == .needsYou }
+        let pool = active.isEmpty ? eligible : active
         return pool.max { lhs, rhs in
             if lhs.light.rank != rhs.light.rank {
                 return lhs.light.rank < rhs.light.rank
             }
             return lhs.lastEventAt < rhs.lastEventAt
         }?.id
+    }
+
+    /// Unmatched leftover files must not become fake HUD rows while a real
+    /// Agent session is already on screen. No-hook mode still shows them.
+    /// A plan written after a live session started may still get its own row
+    /// (fresh Create Plan that we failed to bind).
+    private func shouldSurfaceUnmatchedPlan(_ document: PlanDocument) -> Bool {
+        let live = sessions.values.filter { session in
+            !session.id.hasPrefix("plan:") && session.light != .idle
+        }
+        if live.isEmpty {
+            return true
+        }
+        return live.contains { session in
+            let started = session.startedAt == .distantPast ? session.lastEventAt : session.startedAt
+            guard started != .distantPast else { return false }
+            return document.modifiedAt >= started.addingTimeInterval(-2)
+        }
+    }
+
+    /// A chat may take a plan it does not already own only if this turn could
+    /// have written the file. Leftover markdown from a previous conversation
+    /// must not follow a brand-new session in the same workspace.
+    private func sessionCanClaim(_ session: SessionState, document: PlanDocument, allowClockSlack: Bool) -> Bool {
+        if session.plan?.path == document.path {
+            return true
+        }
+        if document.progress.isAllComplete {
+            return false
+        }
+        let started = session.startedAt == .distantPast ? session.lastEventAt : session.startedAt
+        guard started != .distantPast else {
+            return true
+        }
+        let slack: TimeInterval = allowClockSlack ? 2 : 0
+        return document.modifiedAt >= started.addingTimeInterval(-slack)
     }
 
     private func isDismissed(_ document: PlanDocument) -> Bool {

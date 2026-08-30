@@ -104,42 +104,129 @@ final class StatusEngineTests: XCTestCase {
         var now = Date(timeIntervalSince1970: 8_000)
         let engine = StatusEngine { now }
         engine.apply(event(hint: .promptSubmitted, ts: now, conversation: "gen-old", workspace: "/tmp/Genesis+Harness"))
-        engine.apply(event(hint: .turnCompleted, stop: .completed, ts: now, conversation: "gen-old", workspace: "/tmp/Genesis+Harness"))
+        let plan = genesisPlan(modifiedAt: now, statuses: [.completed, .inProgress])
+        engine.apply(plans: [plan])
         now = now.addingTimeInterval(5)
         engine.apply(event(hint: .promptSubmitted, ts: now, conversation: "gen-new", workspace: "/tmp/Genesis+Harness"))
-        let plan = PlanDocument(
-            path: "/Users/someone/.cursor/plans/stage_2.plan.md",
-            name: "Stage 2 Controller",
-            todos: [
-                PlanTodo(id: "a", content: "done", status: .completed),
-                PlanTodo(id: "b", content: "等用户亲眼确认效果", status: .inProgress),
-            ],
-            modifiedAt: now,
-            overview: "Genesis pick-lift",
-            searchText: "Stage 2 Controller Genesis+Harness genesis_harness pick-lift"
-        )
         engine.apply(plans: [plan])
         let snapshot = engine.snapshot(at: now)
         let withPlan = snapshot.sessions.filter { $0.plan?.name == "Stage 2 Controller" }
         XCTAssertEqual(withPlan.count, 1)
-        XCTAssertEqual(withPlan.first?.conversationID, "gen-new")
+        XCTAssertEqual(withPlan.first?.conversationID, "gen-old")
+        XCTAssertNil(snapshot.sessions.first { $0.conversationID == "gen-new" }?.plan)
+    }
+
+    func testNewSessionDoesNotInheritPreviousPlan() {
+        var now = Date(timeIntervalSince1970: 9_000)
+        let engine = StatusEngine { now }
+        engine.apply(event(hint: .promptSubmitted, ts: now, conversation: "gen-old", workspace: "/tmp/Genesis+Harness"))
+        let plan = genesisPlan(
+            name: "Stage 3 World Evaluator",
+            modifiedAt: now,
+            statuses: [.completed, .completed, .completed, .completed, .completed, .completed]
+        )
+        engine.apply(plans: [plan])
+        engine.apply(event(hint: .turnCompleted, stop: .completed, ts: now, conversation: "gen-old", workspace: "/tmp/Genesis+Harness"))
+        now = now.addingTimeInterval(30)
+        engine.apply(event(hint: .promptSubmitted, ts: now, conversation: "gen-new", workspace: "/tmp/Genesis+Harness"))
+        engine.apply(plans: [plan])
+        let snapshot = engine.snapshot(at: now)
+        XCTAssertNil(snapshot.sessions.first { $0.conversationID == "gen-new" }?.plan)
+        XCTAssertFalse(snapshot.sessions.contains { $0.plan?.name == "Stage 3 World Evaluator" && $0.conversationID == "gen-new" })
+    }
+
+    func testStaleUnmatchedPlanDoesNotOccupyHUDWhileSessionRuns() {
+        var now = Date(timeIntervalSince1970: 12_000)
+        let engine = StatusEngine { now }
+        let leftover = genesisPlan(modifiedAt: now, statuses: [.completed, .completed, .completed, .completed, .inProgress, .completed])
+        now = now.addingTimeInterval(3_600)
+        engine.apply(event(hint: .promptSubmitted, ts: now, conversation: "fresh", workspace: "/tmp/Genesis+Harness"))
+        engine.apply(plans: [leftover])
+        let snapshot = engine.snapshot(at: now)
+        XCTAssertEqual(snapshot.sessions.count, 1)
+        XCTAssertEqual(snapshot.sessions.first?.conversationID, "fresh")
+        XCTAssertNil(snapshot.sessions.first?.plan)
+        XCTAssertFalse(snapshot.sessions.contains { $0.plan?.name == "Stage 2 Controller" })
+    }
+
+    func testNoHookStillShowsLeftoverIncompletePlan() {
+        let engine = StatusEngine()
+        engine.apply(plans: [genesisPlan(modifiedAt: Date(timeIntervalSince1970: 1), statuses: [.completed, .inProgress])])
+        XCTAssertEqual(engine.snapshot().plan?.name, "Stage 2 Controller")
+        XCTAssertEqual(engine.snapshot().plan?.fractionText, "1/2")
+    }
+
+    func testFreshUnmatchedPlanCanStandAloneBesideLiveSession() {
+        var now = Date(timeIntervalSince1970: 13_000)
+        let engine = StatusEngine { now }
+        engine.apply(event(hint: .promptSubmitted, ts: now, conversation: "other", workspace: "/tmp/unrelated-app"))
+        let fresh = PlanDocument(
+            path: "/Users/someone/.cursor/plans/brand_new.plan.md",
+            name: "Brand New",
+            todos: [
+                PlanTodo(id: "a", content: "one", status: .pending),
+                PlanTodo(id: "b", content: "two", status: .pending),
+            ],
+            modifiedAt: now.addingTimeInterval(1),
+            overview: "something else",
+            searchText: "Brand New something else"
+        )
+        engine.apply(plans: [fresh])
+        let snapshot = engine.snapshot(at: now)
+        XCTAssertTrue(snapshot.sessions.contains { $0.plan?.name == "Brand New" })
+        XCTAssertNil(snapshot.sessions.first { $0.conversationID == "other" }?.plan)
+    }
+
+    func testGenericWorkspaceFolderIsNotUsedAsTitle() {
+        let session = SessionSnapshot(
+            id: "c1",
+            light: .done,
+            reason: "turn_completed",
+            label: "已完成",
+            conversationID: "c1",
+            workspaceName: "workspace"
+        )
+        XCTAssertEqual(session.displayTitle, "已完成")
+        XCTAssertNil(session.displaySubtitle)
+    }
+
+    func testNewSessionTakesPlanOnlyAfterItWritesTheFile() {
+        var now = Date(timeIntervalSince1970: 10_000)
+        let engine = StatusEngine { now }
+        engine.apply(event(hint: .promptSubmitted, ts: now, conversation: "gen-old", workspace: "/tmp/Genesis+Harness"))
+        let original = genesisPlan(modifiedAt: now, statuses: [.completed, .inProgress])
+        engine.apply(plans: [original])
+        engine.apply(event(hint: .turnCompleted, stop: .completed, ts: now, conversation: "gen-old", workspace: "/tmp/Genesis+Harness"))
+        now = now.addingTimeInterval(20)
+        engine.apply(event(hint: .promptSubmitted, ts: now, conversation: "gen-new", workspace: "/tmp/Genesis+Harness"))
+        let rewritten = genesisPlan(modifiedAt: now, statuses: [.completed, .completed, .inProgress])
+        engine.apply(plans: [rewritten])
+        let snapshot = engine.snapshot(at: now)
+        XCTAssertEqual(snapshot.sessions.first { $0.conversationID == "gen-new" }?.plan?.fractionText, "2/3")
         XCTAssertNil(snapshot.sessions.first { $0.conversationID == "gen-old" }?.plan)
     }
+
+    func testCompletedPlanDoesNotFollowNextPromptInSameSession() {
+        var now = Date(timeIntervalSince1970: 11_000)
+        let engine = StatusEngine { now }
+        engine.apply(event(hint: .promptSubmitted, ts: now, conversation: "gen", workspace: "/tmp/Genesis+Harness"))
+        engine.apply(plans: [genesisPlan(name: "Stage 3 World Evaluator", modifiedAt: now, statuses: [.completed, .inProgress])])
+        now = now.addingTimeInterval(2)
+        let finished = genesisPlan(name: "Stage 3 World Evaluator", modifiedAt: now, statuses: [.completed, .completed])
+        engine.apply(plans: [finished])
+        XCTAssertEqual(engine.snapshot(at: now).plan?.fractionText, "2/2")
+        now = now.addingTimeInterval(5)
+        engine.apply(event(hint: .promptSubmitted, ts: now, conversation: "gen", workspace: "/tmp/Genesis+Harness"))
+        engine.apply(plans: [finished])
+        XCTAssertNil(engine.snapshot(at: now).plan)
+        XCTAssertEqual(engine.snapshot(at: now).light, .running)
+    }
+
+    func testGlobalPlanDoesNotBindToUnrelatedWorkspace() {
         let engine = StatusEngine()
         engine.apply(event(hint: .promptSubmitted, conversation: "beacon", workspace: "/tmp/cursor-beacon"))
         engine.apply(event(hint: .promptSubmitted, conversation: "gen", workspace: "/tmp/Genesis+Harness"))
-        let plan = PlanDocument(
-            path: "/Users/someone/.cursor/plans/stage_2.plan.md",
-            name: "Stage 2 Controller",
-            todos: [
-                PlanTodo(id: "a", content: "done", status: .completed),
-                PlanTodo(id: "b", content: "等用户亲眼确认效果", status: .inProgress),
-            ],
-            modifiedAt: Date(),
-            overview: "Genesis pick-lift",
-            searchText: "Stage 2 Controller Genesis+Harness genesis_harness pick-lift"
-        )
-        engine.apply(plans: [plan])
+        engine.apply(plans: [genesisPlan(modifiedAt: Date(), statuses: [.completed, .inProgress])])
         let snapshot = engine.snapshot()
         let beacon = snapshot.sessions.first { $0.conversationID == "beacon" }
         let genesis = snapshot.sessions.first { $0.conversationID == "gen" }
@@ -258,5 +345,23 @@ final class StatusEngineTests: XCTestCase {
             PlanTodo(id: "t\(index)", content: "Step \(index)", status: status)
         }
         return PlanDocument(path: "/tmp/sample.plan.md", name: "Example Feature", todos: todos, modifiedAt: Date())
+    }
+
+    private func genesisPlan(
+        name: String = "Stage 2 Controller",
+        modifiedAt: Date,
+        statuses: [PlanTodoStatus]
+    ) -> PlanDocument {
+        let todos = statuses.enumerated().map { index, status in
+            PlanTodo(id: "t\(index)", content: "Step \(index)", status: status)
+        }
+        return PlanDocument(
+            path: "/Users/someone/.cursor/plans/\(name.lowercased().replacingOccurrences(of: " ", with: "_")).plan.md",
+            name: name,
+            todos: todos,
+            modifiedAt: modifiedAt,
+            overview: "Genesis pick-lift",
+            searchText: "\(name) Genesis+Harness genesis_harness pick-lift"
+        )
     }
 }

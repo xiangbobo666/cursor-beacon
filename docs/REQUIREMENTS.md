@@ -72,6 +72,7 @@ Cursor 全屏执行 Plan 或 Agent 时，切到浏览器、终端、另一个桌
 - 始终浮在其他窗口之上，跟到所有 Space
 - 可拖、位置记住
 - 默认不占 Dock（菜单栏常驻即可）
+- 菜单栏图标用 `NSStatusItem`，**空闲时也必须看得见**（描边圆点 / template image）。禁止只画一颗半透明 8px 圆，深色菜单栏上会像没启动
 - 紧凑：三色灯 + 一行状态字 + 可选 Plan 进度
 - 点击灯：把 Cursor 拉到前台（能做到哪个窗口就做到哪个；做不到就只 activate Cursor）
 
@@ -88,6 +89,8 @@ Cursor 全屏执行 Plan 或 Agent 时，切到浏览器、终端、另一个桌
 - 菜单栏摘要同一套数字：`黄 3/6` / `红 等你` / `绿 6/6`
 - 多个 plan 同时未完成时：取最近改过（mtime）的那份
 - 同一工作区多个 session：一份 plan 只出现在其中一行，其它行只显示该聊天自己的灯色
+- 新开的 session 不得继承上一份 plan。磁盘上还留着的 `Stage 3 · 6/6` 只属于写过它的那个 conversation；这个聊天没有改该文件时，灯上不要出现那份进度
+- 已有聊天在跑时，磁盘上留下的过期 `in_progress`（例如 Stage 2 卡在 `5/6`）不得再单独占一行。不装 hook、没有活动会话时，仍可读文件显示进度
 - 全部 todo 变为 `completed`：灯转绿，数字停在 `6/6`，按冷却时间变暗
 - 没有 Plan、或文件里没有 todos：不显示进度行，灯仍走 Agent 三态
 
@@ -202,6 +205,7 @@ Cursor 用户级 Hooks  ──事件──►  ~/.cursor-beacon/inbox
 - [ ] Agent 正常 `stop`：灯变绿
 - [ ] Agent 正常 `stop` 时 plan 仍有 `in_progress`：灯仍变绿，分数可以暂时停在 `4/6`
 - [ ] 刚结束的聊天排在悬浮灯最上面，不被另一个仓库过期的黄灯挡住
+- [ ] 同一仓库新开聊天、没有改 plan 文件：灯上不得出现上一份计划的进度
 - [ ] Agent 调用 `AskQuestion`：灯变红，且（若开启）有通知
 - [ ] 已有 `~/.cursor/hooks.json` 时安装不删别人的 hook
 - [ ] 卸载后 hooks.json 里不再有 Beacon
