@@ -2,7 +2,7 @@
 
 先读 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) 和 [docs/REPO.md](docs/REPO.md)。
 
-当前仓库处于需求阶段。欢迎：
+当前已有可运行的 macOS App。欢迎：
 
 - 纠正对 Cursor hook / plan 文件的事实错误
 - 补充「需要你介入」的漏报场景

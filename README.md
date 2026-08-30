@@ -15,20 +15,24 @@
 - Xcode Command Line Tools（`swift`）
 - Python 3（系统自带即可）
 
-## 运行
+## 安装（macOS App）
 
-```bash
-cd cursor-beacon
-swift run CursorBeacon
-```
+macOS 13+。从 [Releases](https://github.com/xiangbobo666/cursor-beacon/releases) 下载 `CursorBeacon-macos.zip`，解压后把 `CursorBeacon.app` 拖到「应用程序」。第一次打开若提示未签名，到系统设置 → 隐私与安全性里允许。
 
 菜单栏会出现一颗小圆点。悬浮灯默认真在右上角，可拖动。点灯或菜单里的「回到 Cursor」会把 Cursor 拉到前台。
 
-打包成 App：
+从源码打包：
 
 ```bash
+cd cursor-beacon
 ./scripts/build-app.sh
 open dist/CursorBeacon.app
+```
+
+开发时直接跑二进制也可以：
+
+```bash
+swift run CursorBeacon
 ```
 
 ## 安装 Cursor Hooks（完整三态必需）
