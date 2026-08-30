@@ -302,6 +302,35 @@ dismiss.apply(plans: [leftover])
 check(dismiss.snapshot().light == .idle, "cleared plan does not come back unchanged")
 check(dismiss.snapshot().sessions.isEmpty, "cleared HUD has no leftover rows")
 
+let hrPlanMarkdown = """
+---
+name: Stage 5 Harness
+overview: Fake Planner loop
+todos:
+  - id: protocol-state-context
+    content: add protocol
+    status: in_progress
+isProject: false
+---
+
+See [doc/Genesis_Harness_Staged_Delivery.md](doc/Genesis_Harness_Staged_Delivery.md).
+
+---
+
+Later section about models.
+"""
+if let hrPlan = PlanParser.parse(markdown: hrPlanMarkdown, path: "/tmp/stage_5.plan.md", modifiedAt: Date()) {
+    check(hrPlan.searchText.lowercased().contains("genesis"), "body --- rule keeps genesis in searchText")
+    let bindNow = Date(timeIntervalSince1970: 60_000)
+    let bind = StatusEngine { bindNow }
+    bind.apply(event(.promptSubmitted, at: bindNow, conversationID: "gen", workspace: "/tmp/work/Genesis+Harness"))
+    bind.apply(plans: [hrPlan])
+    check(bind.snapshot(at: bindNow).sessions.first { $0.conversationID == "gen" }?.plan?.name == "Stage 5 Harness", "Stage 5 binds to Genesis+Harness")
+    check(!bind.snapshot(at: bindNow).sessions.contains(where: { $0.id.hasPrefix("plan:") && $0.plan?.name == "Stage 5 Harness" }), "Stage 5 is not a fake unmatched row")
+} else {
+    check(false, "parse plan with horizontal rule")
+}
+
 if failed > 0 {
     fputs("\(failed) check(s) failed\n", stderr)
     exit(1)

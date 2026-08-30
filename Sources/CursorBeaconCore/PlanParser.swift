@@ -112,14 +112,17 @@ public enum PlanParser {
 
     private static func bodyExcerpt(_ markdown: String) -> String {
         let text = markdown.replacingOccurrences(of: "\r\n", with: "\n")
-        guard let range = text.range(of: "\n---") else {
+        guard text.hasPrefix("---") else {
             return String(text.prefix(2000))
         }
-        let after = text[range.upperBound...]
-        if let second = after.range(of: "\n---") {
-            return String(after[second.upperBound...].prefix(2000))
+        let rest = text.dropFirst(3)
+        guard let end = rest.range(of: "\n---") else {
+            return String(text.prefix(2000))
         }
-        return String(after.prefix(2000))
+        // Only skip the YAML fence. A later markdown `---` rule must not
+        // drop the real body — that's how Stage 5 lost "genesis" and failed
+        // to bind to Genesis+Harness.
+        return String(rest[end.upperBound...].prefix(2000))
     }
 
     private static func parseScalar(named key: String, in frontmatter: String) -> String? {

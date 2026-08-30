@@ -72,6 +72,29 @@ final class PlanParserTests: XCTestCase {
         XCTAssertEqual(document?.progress.currentTodo, "First")
     }
 
+    func testBodyHorizontalRuleDoesNotDropWorkspaceMentions() {
+        let markdown = """
+        ---
+        name: Stage 5 Harness
+        overview: Fake Planner loop
+        todos:
+          - id: protocol-state-context
+            content: add protocol
+            status: in_progress
+        isProject: false
+        ---
+
+        See [doc/Genesis_Harness_Staged_Delivery.md](doc/Genesis_Harness_Staged_Delivery.md).
+
+        ---
+
+        Later section about models.
+        """
+        let document = PlanParser.parse(markdown: markdown, path: "/tmp/stage_5.plan.md", modifiedAt: Date())
+        XCTAssertTrue(document?.searchText.lowercased().contains("genesis") == true)
+        XCTAssertEqual(document?.progress.inProgressCount, 1)
+    }
+
     func testMissingFrontmatterReturnsNil() {
         XCTAssertNil(PlanParser.parse(markdown: "# just markdown", path: "/tmp/x.md", modifiedAt: Date()))
     }
