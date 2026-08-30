@@ -201,6 +201,30 @@ check(leftoverSnap.sessions.first?.conversationID == "fresh", "only the live cha
 check(leftoverSnap.plan == nil, "stale unmatched Stage 2 is hidden while a chat runs")
 check(!leftoverSnap.sessions.contains(where: { $0.plan?.name == "Stage 2 Controller" }), "Stage 2 leftover is not on HUD")
 
+var afterDone = Date(timeIntervalSince1970: 50_000)
+let afterEngine = StatusEngine(config: StatusEngineConfig(doneHold: 30, staleRunning: 180)) { afterDone }
+let staleAfter = PlanDocument(
+    path: BeaconPaths.userPlans.appendingPathComponent("stage_2.plan.md").path,
+    name: "Stage 2 Controller",
+    todos: [
+        PlanTodo(id: "a", content: "done", status: .completed),
+        PlanTodo(id: "visual-gate", content: "开可交互窗口演示 pick-lift，等用户亲眼确认效果", status: .inProgress),
+    ],
+    modifiedAt: afterDone,
+    overview: "Genesis pick-lift",
+    searchText: "Stage 2 Controller Genesis+Harness genesis_harness pick-lift"
+)
+afterDone = afterDone.addingTimeInterval(3_600)
+afterEngine.apply(event(.promptSubmitted, at: afterDone, conversationID: "other", workspace: "/tmp/cursor-beacon"))
+afterEngine.apply(event(.turnCompleted, stop: .completed, at: afterDone, conversationID: "other", workspace: "/tmp/cursor-beacon"))
+afterEngine.apply(plans: [staleAfter])
+afterDone = afterDone.addingTimeInterval(31)
+afterEngine.tick(now: afterDone)
+afterEngine.apply(plans: [staleAfter])
+let afterSnap = afterEngine.snapshot(at: afterDone)
+check(afterSnap.sessions.isEmpty, "HUD empty after the other task cools to idle")
+check(afterSnap.plan == nil, "stale Stage 2 does not return after another task finishes")
+
 var stageNow = Date(timeIntervalSince1970: 30_000)
 let stage = StatusEngine { stageNow }
 stage.apply(event(.promptSubmitted, at: stageNow, conversationID: "old", workspace: "/tmp/Genesis+Harness"))

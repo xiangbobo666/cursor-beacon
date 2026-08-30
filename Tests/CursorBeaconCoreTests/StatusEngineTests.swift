@@ -149,6 +149,27 @@ final class StatusEngineTests: XCTestCase {
         XCTAssertFalse(snapshot.sessions.contains { $0.plan?.name == "Stage 2 Controller" })
     }
 
+    func testStalePlanDoesNotReturnAfterOtherSessionGoesIdle() {
+        var now = Date(timeIntervalSince1970: 14_000)
+        let engine = StatusEngine(config: StatusEngineConfig(doneHold: 30, staleRunning: 180)) { now }
+        let leftover = genesisPlan(
+            modifiedAt: now,
+            statuses: [.completed, .completed, .completed, .completed, .inProgress, .completed]
+        )
+        now = now.addingTimeInterval(3_600)
+        engine.apply(event(hint: .promptSubmitted, ts: now, conversation: "other", workspace: "/tmp/cursor-beacon"))
+        engine.apply(event(hint: .turnCompleted, stop: .completed, ts: now, conversation: "other", workspace: "/tmp/cursor-beacon"))
+        engine.apply(plans: [leftover])
+        XCTAssertFalse(engine.snapshot(at: now).sessions.contains { $0.plan?.name == "Stage 2 Controller" })
+        now = now.addingTimeInterval(31)
+        engine.tick(now: now)
+        engine.apply(plans: [leftover])
+        let snapshot = engine.snapshot(at: now)
+        XCTAssertTrue(snapshot.sessions.isEmpty)
+        XCTAssertFalse(snapshot.sessions.contains { $0.plan?.name == "Stage 2 Controller" })
+        XCTAssertNil(snapshot.plan)
+    }
+
     func testNoHookStillShowsLeftoverIncompletePlan() {
         let engine = StatusEngine()
         engine.apply(plans: [genesisPlan(modifiedAt: Date(timeIntervalSince1970: 1), statuses: [.completed, .inProgress])])

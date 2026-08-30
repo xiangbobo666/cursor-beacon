@@ -220,18 +220,19 @@ public final class StatusEngine: @unchecked Sendable {
         }?.id
     }
 
-    /// Unmatched leftover files must not become fake HUD rows while a real
-    /// Agent session is already on screen. No-hook mode still shows them.
-    /// A plan written after a live session started may still get its own row
-    /// (fresh Create Plan that we failed to bind).
+    /// Unmatched leftover files must not become fake HUD rows once we have
+    /// seen a real Cursor session — including after that chat goes idle.
+    /// "No live sessions" is not no-hook mode; otherwise Stage 2 · 5/6
+    /// pops back the moment another task finishes. No-hook (zero hook
+    /// sessions in the dict) still shows file-based progress.
     private func shouldSurfaceUnmatchedPlan(_ document: PlanDocument) -> Bool {
-        let live = sessions.values.filter { session in
-            !session.id.hasPrefix("plan:") && session.light != .idle
+        let hookSessions = sessions.values.filter { session in
+            !session.id.hasPrefix("plan:")
         }
-        if live.isEmpty {
+        if hookSessions.isEmpty {
             return true
         }
-        return live.contains { session in
+        return hookSessions.contains { session in
             let started = session.startedAt == .distantPast ? session.lastEventAt : session.startedAt
             guard started != .distantPast else { return false }
             return document.modifiedAt >= started.addingTimeInterval(-2)
