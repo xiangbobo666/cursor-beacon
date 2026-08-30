@@ -44,6 +44,11 @@ class PublishTests(unittest.TestCase):
         event = self.publish.envelope({"hook_event_name": "afterFileEdit"})
         self.assertEqual(event["hint"], "tool_started")
 
+    def test_after_agent_response_completes_turn(self):
+        event = self.publish.envelope({"hook_event_name": "afterAgentResponse"})
+        self.assertEqual(event["hint"], "turn_completed")
+        self.assertEqual(event["stop_status"], "completed")
+
     def test_stop_completed(self):
         event = self.publish.envelope({"hook_event_name": "stop", "status": "completed"})
         self.assertEqual(event["hint"], "turn_completed")

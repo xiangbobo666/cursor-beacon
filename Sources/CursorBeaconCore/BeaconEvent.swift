@@ -101,9 +101,11 @@ public struct BeaconEvent: Codable, Equatable, Sendable {
             return .sessionEnded
         case "preToolUse", "pre_tool_use":
             return isNeedsYou(toolName) ? .askQuestion : .toolStarted
+        case "afterAgentResponse", "after_agent_response":
+            return .turnCompleted
         case "afterFileEdit", "after_file_edit",
              "afterShellExecution", "afterMCPExecution",
-             "afterAgentResponse", "subagentStart",
+             "subagentStart",
              "beforeShellExecution", "beforeMCPExecution":
             return .toolStarted
         case "postToolUseFailure", "post_tool_use_failure":

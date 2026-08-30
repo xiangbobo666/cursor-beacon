@@ -42,7 +42,8 @@ Cursor 全屏执行 Plan 或 Agent 时，切到浏览器、终端、另一个桌
 量化门槛（实现后验收）：
 
 - 从 Cursor 发出可观察事件，到灯变色：**≤ 500 ms**（本机，不含模型思考本身）
-- Plan todo 从 `in_progress` 变成 `completed`，灯上的分数在 **1 s** 内更新
+- Agent 正常 `stop=completed` 或 `afterAgentResponse` 之后，灯必须在 **1 s** 内变绿，即使 plan 文件里还留着 `in_progress`
+- Plan todo 从 `in_progress` 变成 `completed`，灯上的分数在 **1 s** 内更新（计划文件除目录监视外每秒轮询一次：macOS 对目录的 kqueue **看不到**文件内容的就地写入）
 - 不装 hook 时：至少能显示 Plan 进度（读本地 plan 文件）；装了 hook 后才能可靠区分「进行中 / 已完成 / 要你介入」
 - 不上网、不上传对话内容
 
@@ -86,15 +87,17 @@ Cursor 全屏执行 Plan 或 Agent 时，切到浏览器、终端、另一个桌
   3. 当前步骤：优先 `in_progress` 的 `content`；没有则显示下一则 `pending`
 - 菜单栏摘要同一套数字：`黄 3/6` / `红 等你` / `绿 6/6`
 - 多个 plan 同时未完成时：取最近改过（mtime）的那份
+- 同一工作区多个 session：一份 plan 只出现在其中一行，其它行只显示该聊天自己的灯色
 - 全部 todo 变为 `completed`：灯转绿，数字停在 `6/6`，按冷却时间变暗
 - 没有 Plan、或文件里没有 todos：不显示进度行，灯仍走 Agent 三态
 
 **Agent 生命周期（依赖用户级 Hook）**
 
 - `beforeSubmitPrompt` → 进入「进行中」
-- `preToolUse` / `afterAgentThought` → 维持「进行中」，可记下最近工具名
+- `preToolUse` / `afterAgentThought` → 维持「进行中」，可记下最近工具名。本轮已经 `stop` 之后再来的 thought **不得**把灯打回黄
 - `preToolUse` 且工具是 `AskQuestion` / `SwitchMode`（等你拍板）→ 「需要你介入」
-- `stop` 且 `status=completed` → 「已完成」
+- `afterAgentResponse` → 「已完成」（回复写完，不是又开始干活）
+- `stop` 且 `status=completed` → 「已完成」。plan 里未勾完的 todo 仍显示分数，但灯走完成态
 - `stop` 且 `status=error` 或 `aborted` → 「需要你介入」
 - `postToolUseFailure` 且不是用户主动取消 → 倾向红灯
 
@@ -197,6 +200,8 @@ Cursor 用户级 Hooks  ──事件──►  ~/.cursor-beacon/inbox
 - [ ] 不装 hook：改一份 `~/.cursor/plans/*.plan.md` 的 todo，灯上分数会变
 - [ ] 装 hook 后：发一条 Agent 消息，灯变黄
 - [ ] Agent 正常 `stop`：灯变绿
+- [ ] Agent 正常 `stop` 时 plan 仍有 `in_progress`：灯仍变绿，分数可以暂时停在 `4/6`
+- [ ] 刚结束的聊天排在悬浮灯最上面，不被另一个仓库过期的黄灯挡住
 - [ ] Agent 调用 `AskQuestion`：灯变红，且（若开启）有通知
 - [ ] 已有 `~/.cursor/hooks.json` 时安装不删别人的 hook
 - [ ] 卸载后 hooks.json 里不再有 Beacon

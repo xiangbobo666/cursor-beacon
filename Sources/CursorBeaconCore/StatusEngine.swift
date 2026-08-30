@@ -59,12 +59,14 @@ public final class StatusEngine: @unchecked Sendable {
         }
 
         var chosen: [String: PlanDocument] = [:]
+        var unmatchedIDs: Set<String> = []
         for document in ranked {
             guard document.progress.total > 0 else { continue }
             let targets = resolvePlanTargets(document)
             if targets.isEmpty {
-                guard !isGlobalUserPlan(document.path), !document.progress.isAllComplete else { continue }
+                guard !document.progress.isAllComplete else { continue }
                 let id = "plan:\(document.path)"
+                unmatchedIDs.insert(id)
                 var session = sessions[id] ?? SessionState(id: id)
                 session.apply(plan: document, at: now)
                 sessions[id] = session
@@ -85,9 +87,17 @@ public final class StatusEngine: @unchecked Sendable {
         }
 
         let boundPaths = Set(chosen.values.map(\.path))
-        for key in Array(sessions.keys) where key.hasPrefix("plan:") {
-            if let path = sessions[key]?.plan?.path, boundPaths.contains(path) || isGlobalUserPlan(path) {
-                sessions.removeValue(forKey: key)
+        for key in Array(sessions.keys) {
+            if unmatchedIDs.contains(key) {
+                if let path = sessions[key]?.plan?.path, boundPaths.contains(path) {
+                    sessions.removeValue(forKey: key)
+                }
+                continue
+            }
+            guard var session = sessions[key], session.plan != nil else { continue }
+            if chosen[key] == nil {
+                session.dropPlan(at: now)
+                sessions[key] = session
             }
         }
     }
@@ -119,10 +129,15 @@ public final class StatusEngine: @unchecked Sendable {
                 return false
             }
             .sorted { lhs, rhs in
-                if lhs.light.rank != rhs.light.rank {
-                    return lhs.light.rank > rhs.light.rank
+                let leftNeeds = lhs.light == .needsYou
+                let rightNeeds = rhs.light == .needsYou
+                if leftNeeds != rightNeeds {
+                    return leftNeeds
                 }
-                return lhs.lastEventAt > rhs.lastEventAt
+                if lhs.lastEventAt != rhs.lastEventAt {
+                    return lhs.lastEventAt > rhs.lastEventAt
+                }
+                return lhs.light.rank > rhs.light.rank
             }
 
         let primary = visible.first
@@ -153,20 +168,36 @@ public final class StatusEngine: @unchecked Sendable {
     }
 
     private func resolvePlanTargets(_ document: PlanDocument) -> [String] {
-        let byPath = workspaceMatchingSessionIDs(for: document)
-        if !byPath.isEmpty {
-            return byPath
+        var ids = workspaceMatchingSessionIDs(for: document)
+        if ids.isEmpty {
+            ids = contentMatchingSessionIDs(for: document)
         }
-        let byName = contentMatchingSessionIDs(for: document)
-        if !byName.isEmpty {
-            return byName
+        guard let owner = pickPlanOwner(from: ids, document: document) else {
+            return []
         }
-        if isGlobalUserPlan(document.path) {
-            if let recent = mostRecentConversationID() {
-                return [recent]
+        return [owner]
+    }
+
+    private func pickPlanOwner(from ids: [String], document: PlanDocument) -> String? {
+        let candidates = ids.compactMap { sessions[$0] }
+        guard !candidates.isEmpty else { return nil }
+
+        let active = candidates.filter { $0.light == .running || $0.light == .needsYou }
+        if let sticky = candidates.first(where: { $0.plan?.path == document.path }) {
+            if (sticky.light == .done || sticky.light == .idle),
+               let other = active.filter({ $0.id != sticky.id }).max(by: { $0.lastEventAt < $1.lastEventAt }) {
+                return other.id
             }
+            return sticky.id
         }
-        return []
+
+        let pool = active.isEmpty ? candidates : active
+        return pool.max { lhs, rhs in
+            if lhs.light.rank != rhs.light.rank {
+                return lhs.light.rank < rhs.light.rank
+            }
+            return lhs.lastEventAt < rhs.lastEventAt
+        }?.id
     }
 
     private func plan(_ lhs: PlanDocument, isBetterThan rhs: PlanDocument) -> Bool {
@@ -194,16 +225,6 @@ public final class StatusEngine: @unchecked Sendable {
             }
             return planMentions(workspaceName: name, document: document) ? session.id : nil
         }
-    }
-
-    private func mostRecentConversationID() -> String? {
-        sessions.values
-            .filter { $0.conversationID != nil && $0.light != .idle }
-            .max(by: { $0.lastEventAt < $1.lastEventAt })?.id
-    }
-
-    private func isGlobalUserPlan(_ path: String) -> Bool {
-        path.hasPrefix(BeaconPaths.userPlans.path)
     }
 
     private func isUsableWorkspaceRoot(_ root: String) -> Bool {

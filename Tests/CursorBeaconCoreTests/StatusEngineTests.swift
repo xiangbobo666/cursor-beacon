@@ -40,12 +40,111 @@ final class StatusEngineTests: XCTestCase {
         XCTAssertEqual(snapshot.reason, "plan_todo_active")
     }
 
-    func testStopWhilePlanInProgressStaysRunning() {
+    func testStopWhilePlanInProgressBecomesDone() {
         let engine = StatusEngine()
+        engine.apply(event(hint: .promptSubmitted))
         engine.apply(plan: samplePlan(statuses: [.completed, .inProgress, .pending]))
         engine.apply(event(hint: .turnCompleted, stop: .completed))
-        XCTAssertEqual(engine.snapshot().light, .running)
+        XCTAssertEqual(engine.snapshot().light, .done)
+        XCTAssertEqual(engine.snapshot().reason, "turn_completed")
         XCTAssertEqual(engine.snapshot().plan?.completed, 1)
+        XCTAssertEqual(engine.snapshot().plan?.fractionText, "1/3")
+    }
+
+    func testThoughtAfterStopDoesNotResurrectRunning() {
+        let engine = StatusEngine()
+        engine.apply(event(hint: .promptSubmitted))
+        engine.apply(event(hint: .turnCompleted, stop: .completed))
+        engine.apply(event(hint: .agentThinking))
+        XCTAssertEqual(engine.snapshot().light, .done)
+    }
+
+    func testAfterAgentResponseCompletesTurn() {
+        XCTAssertEqual(
+            BeaconEvent.inferHint(hookEvent: "afterAgentResponse", toolName: nil, stopStatus: nil),
+            .turnCompleted
+        )
+        let engine = StatusEngine()
+        engine.apply(event(hint: .promptSubmitted))
+        engine.apply(
+            BeaconEvent(
+                ts: ISO8601.string(from: Date()),
+                source: .hook,
+                conversationID: "conv-1",
+                workspaceRoots: ["/tmp/project"],
+                hookEvent: "afterAgentResponse"
+            )
+        )
+        XCTAssertEqual(engine.snapshot().light, .done)
+    }
+
+    func testPlanCompletionIsApplied() {
+        let engine = StatusEngine()
+        engine.apply(event(hint: .promptSubmitted))
+        engine.apply(plan: samplePlan(statuses: [.completed, .inProgress, .pending]))
+        engine.apply(plan: samplePlan(statuses: [.completed, .completed, .completed]))
+        XCTAssertEqual(engine.snapshot().light, .done)
+        XCTAssertEqual(engine.snapshot().reason, "plan_all_done")
+        XCTAssertEqual(engine.snapshot().plan?.fractionText, "3/3")
+    }
+
+    func testRecentDoneOutranksStaleRunningInHUDOrder() {
+        var now = Date(timeIntervalSince1970: 5_000)
+        let engine = StatusEngine() { now }
+        engine.apply(event(hint: .agentThinking, ts: now, conversation: "old", workspace: "/tmp/Genesis+Harness"))
+        now = now.addingTimeInterval(10)
+        engine.apply(event(hint: .turnCompleted, stop: .completed, ts: now, conversation: "new", workspace: "/tmp/cursor-beacon"))
+        let snapshot = engine.snapshot(at: now)
+        XCTAssertEqual(snapshot.light, .running)
+        XCTAssertEqual(snapshot.sessions.first?.conversationID, "new")
+        XCTAssertEqual(snapshot.sessions.first?.light, .done)
+    }
+
+    func testSameProjectSessionsDoNotShareOnePlan() {
+        var now = Date(timeIntervalSince1970: 8_000)
+        let engine = StatusEngine { now }
+        engine.apply(event(hint: .promptSubmitted, ts: now, conversation: "gen-old", workspace: "/tmp/Genesis+Harness"))
+        engine.apply(event(hint: .turnCompleted, stop: .completed, ts: now, conversation: "gen-old", workspace: "/tmp/Genesis+Harness"))
+        now = now.addingTimeInterval(5)
+        engine.apply(event(hint: .promptSubmitted, ts: now, conversation: "gen-new", workspace: "/tmp/Genesis+Harness"))
+        let plan = PlanDocument(
+            path: "/Users/someone/.cursor/plans/stage_2.plan.md",
+            name: "Stage 2 Controller",
+            todos: [
+                PlanTodo(id: "a", content: "done", status: .completed),
+                PlanTodo(id: "b", content: "等用户亲眼确认效果", status: .inProgress),
+            ],
+            modifiedAt: now,
+            overview: "Genesis pick-lift",
+            searchText: "Stage 2 Controller Genesis+Harness genesis_harness pick-lift"
+        )
+        engine.apply(plans: [plan])
+        let snapshot = engine.snapshot(at: now)
+        let withPlan = snapshot.sessions.filter { $0.plan?.name == "Stage 2 Controller" }
+        XCTAssertEqual(withPlan.count, 1)
+        XCTAssertEqual(withPlan.first?.conversationID, "gen-new")
+        XCTAssertNil(snapshot.sessions.first { $0.conversationID == "gen-old" }?.plan)
+    }
+        let engine = StatusEngine()
+        engine.apply(event(hint: .promptSubmitted, conversation: "beacon", workspace: "/tmp/cursor-beacon"))
+        engine.apply(event(hint: .promptSubmitted, conversation: "gen", workspace: "/tmp/Genesis+Harness"))
+        let plan = PlanDocument(
+            path: "/Users/someone/.cursor/plans/stage_2.plan.md",
+            name: "Stage 2 Controller",
+            todos: [
+                PlanTodo(id: "a", content: "done", status: .completed),
+                PlanTodo(id: "b", content: "等用户亲眼确认效果", status: .inProgress),
+            ],
+            modifiedAt: Date(),
+            overview: "Genesis pick-lift",
+            searchText: "Stage 2 Controller Genesis+Harness genesis_harness pick-lift"
+        )
+        engine.apply(plans: [plan])
+        let snapshot = engine.snapshot()
+        let beacon = snapshot.sessions.first { $0.conversationID == "beacon" }
+        let genesis = snapshot.sessions.first { $0.conversationID == "gen" }
+        XCTAssertNil(beacon?.plan)
+        XCTAssertEqual(genesis?.plan?.name, "Stage 2 Controller")
     }
 
     func testFreshPlanAfterStopNeedsYou() {
@@ -57,12 +156,13 @@ final class StatusEngineTests: XCTestCase {
         XCTAssertEqual(engine.snapshot().plan?.fractionText, "0/2")
     }
 
-    func testPlanAllDoneBecomesGreen() {
+    func testNoHookPlanAllDoneGoesGreen() {
         let engine = StatusEngine()
-        engine.apply(event(hint: .turnCompleted, stop: .completed))
+        engine.apply(plan: samplePlan(statuses: [.completed, .inProgress]))
+        XCTAssertEqual(engine.snapshot().light, .running)
         engine.apply(plan: samplePlan(statuses: [.completed, .completed]))
         XCTAssertEqual(engine.snapshot().light, .done)
-        XCTAssertEqual(engine.snapshot().plan?.fractionText, "2/2")
+        XCTAssertEqual(engine.snapshot().reason, "plan_all_done")
     }
 
     func testDoneCoolsToIdle() {
@@ -110,13 +210,15 @@ final class StatusEngineTests: XCTestCase {
         hint: EventHint,
         tool: String? = nil,
         stop: StopStatus? = nil,
-        ts: Date = Date()
+        ts: Date = Date(),
+        conversation: String = "conv-1",
+        workspace: String = "/tmp/project"
     ) -> BeaconEvent {
         BeaconEvent(
             ts: ISO8601.string(from: ts),
             source: .hook,
-            conversationID: "conv-1",
-            workspaceRoots: ["/tmp/project"],
+            conversationID: conversation,
+            workspaceRoots: [workspace],
             hookEvent: "test",
             toolName: tool,
             stopStatus: stop,

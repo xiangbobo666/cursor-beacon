@@ -36,7 +36,7 @@
 ## 进程边界
 
 - **Hook 进程**：Cursor 每事件拉起一次。必须短、无网络、失败放行。建议 Python 3 标准库，或极小的 Swift 可执行文件。超时目标 < 200 ms。
-- **App 进程**：常驻。用 FSEvents / DispatchSource 读 inbox，不要轮询狂扫。
+- **App 进程**：常驻。inbox 用 DispatchSource 盯文件。plan 文件除了盯目录，还要 **每秒扫一遍** `*.plan.md`：macOS 对目录 fd 的 kqueue 在 Cursor 就地改 frontmatter 时经常不响，这是进度「做完了窗不更新」的主因之一。这不是忙等，和 1 秒 tick 共用。
 - **传输**：v1 用 `~/.cursor-beacon/inbox.jsonl` 追加写入 + `current.json` 快照。以后若觉得延迟或锁竞争再换 Unix socket。先选文件，调试和测试都简单。
 
 `~/.cursor-beacon/` 属于用户本机状态，**不要**放进这个 git 仓库。
@@ -67,7 +67,7 @@ isProject: false
 1. `~/.cursor/plans/*.plan.md`
 2. 每个已打开 workspace 的 `.cursor/plans/*.plan.md`（workspace 列表来自最近 hook 的 `workspace_roots`）
 
-「活动 plan」= 最近 mtime 且 todos 未全部 completed 的文件。全部 completed 的 plan 只用来触发一次 `plan_all_done`。
+「活动 plan」= 能匹配到某会话工作区（路径前缀或计划正文提到工作区名）且 todos 未全部 completed 的文件。**同一文件只挂一个 conversation**：同项目两个 session 只允许一行带进度。匹配不上的全局 plan（`~/.cursor/plans/`）单独成行。全部 completed 的 plan 只用来触发一次 `plan_all_done`。未选中的会话必须摘掉旧 plan。
 
 ## Hook 安装
 

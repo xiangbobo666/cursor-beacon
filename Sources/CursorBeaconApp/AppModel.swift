@@ -136,7 +136,11 @@ final class AppModel: ObservableObject {
     }
 
     private func tick() {
+        planWatcher?.poll()
         engine.tick()
+        if !latestPlans.isEmpty {
+            engine.apply(plans: latestPlans)
+        }
         publish()
     }
 

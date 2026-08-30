@@ -87,11 +87,14 @@ failEngine.apply(event(.turnFailed, stop: .error))
 check(failEngine.snapshot().light == .needsYou, "stop error -> needs_you")
 
 let planEngine = StatusEngine()
+planEngine.apply(event(.promptSubmitted))
 planEngine.apply(plan: samplePlan([.completed, .inProgress, .pending]))
 check(planEngine.snapshot().light == .running, "in_progress plan -> running")
 check(planEngine.snapshot().plan?.fractionText == "1/3", "plan fraction")
 planEngine.apply(event(.turnCompleted, stop: .completed))
-check(planEngine.snapshot().light == .running, "stop while todos remain stays running")
+check(planEngine.snapshot().light == .done, "stop while todos remain -> done")
+let responseHint = BeaconEvent.inferHint(hookEvent: "afterAgentResponse", toolName: nil, stopStatus: nil)
+check(responseHint == .turnCompleted, "afterAgentResponse infers done")
 
 let buildEngine = StatusEngine()
 buildEngine.apply(event(.turnCompleted, stop: .completed))
@@ -150,6 +153,15 @@ check(bound.snapshot().sessions.contains(where: { $0.displayTitle == "Genesis+Ha
 check(bound.snapshot().sessions.contains(where: { $0.plan?.fractionText == "1/2" }), "in-progress plan fraction shows")
 check(!bound.snapshot().sessions.contains(where: { $0.displayTitle == BeaconPaths.home.lastPathComponent }), "does not invent home-folder session")
 check(!bound.snapshot().sessions.contains(where: { $0.plan?.name == "Stage 1 Scene" }), "completed leftover plan is not a fake row")
+
+let twin = StatusEngine()
+twin.apply(event(.turnCompleted, stop: .completed, conversationID: "gen-old", workspace: "/tmp/Genesis+Harness"))
+twin.apply(event(.promptSubmitted, conversationID: "gen-new", workspace: "/tmp/Genesis+Harness"))
+twin.apply(plans: [globalPlan])
+let twinPlanRows = twin.snapshot().sessions.filter { $0.plan?.name == "Stage 2 Controller" }
+check(twinPlanRows.count == 1, "same project two sessions share one plan row")
+check(twinPlanRows.first?.conversationID == "gen-new", "running session owns the plan")
+check(twin.snapshot().sessions.first { $0.conversationID == "gen-old" }?.plan == nil, "finished twin session has no plan copy")
 
 do {
     let existing = """

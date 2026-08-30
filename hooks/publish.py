@@ -22,7 +22,6 @@ RUNNING_EVENTS = {
     "after_file_edit",
     "afterShellExecution",
     "afterMCPExecution",
-    "afterAgentResponse",
     "subagentStart",
     "beforeShellExecution",
     "beforeMCPExecution",
@@ -61,6 +60,8 @@ def classify(payload: dict) -> tuple[str | None, str | None]:
         return "prompt_submitted", None
     if name in ("afterAgentThought", "after_agent_thought"):
         return "agent_thinking", None
+    if name in ("afterAgentResponse", "after_agent_response"):
+        return "turn_completed", "completed"
     if name in ("sessionEnd", "session_end"):
         return "session_ended", None
     if name in RUNNING_EVENTS:

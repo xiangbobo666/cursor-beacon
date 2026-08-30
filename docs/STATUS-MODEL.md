@@ -17,32 +17,47 @@ needs_you   红        需要你介入
 | --- | --- | --- |
 | `prompt_submitted` | running | `beforeSubmitPrompt` |
 | `tool_started` | running | `preToolUse`（普通工具） |
-| `agent_thinking` | running | `afterAgentThought` |
-| `plan_todo_active` | running | plan 文件有 `in_progress` |
+| `agent_thinking` | running | `afterAgentThought`（本轮尚未 `stop`） |
+| `plan_todo_active` | running | plan 有 `in_progress` **且本轮还没 stop** |
 | `ask_question` | needs_you | `preToolUse` + `AskQuestion` |
 | `awaiting_plan_build` | needs_you | 推断：plan 新写完 + 最近 `stop=completed` + 无 `in_progress` |
 | `turn_failed` | needs_you | `stop=error` 或 `postToolUseFailure` |
 | `turn_aborted` | needs_you | `stop=aborted` |
-| `turn_completed` | done | `stop=completed` 且没有更强的红/黄 |
+| `turn_completed` | done | `stop=completed` 或 `afterAgentResponse`。灯色以这一轮结束为准，不因 plan 里残留的 `in_progress` 继续亮黄 |
 | `plan_all_done` | done | 活动 plan 的 todo 全是 `completed` |
 | `stale` | idle | 超过 `idle_after_seconds` 没有新事件 |
 
+Cursor 经常不及时把 todo 写成 `completed`（后一步已完成、前一步仍 `in_progress` 也很常见）。因此：
+
+- **灯色跟 hook**：`stop=completed` / `afterAgentResponse` → 绿。残留的 `in_progress` 只影响进度数字，不能把已经结束的一轮钉在黄灯上。
+- **进度跟 plan 文件**：`4/6` 和当前步骤标题仍读 markdown。文件没写完，数字可以暂时落后，但灯必须反映「这一轮停了」。
+- **`afterAgentThought` 不能复活已 stop 的会话**。收尾阶段的 thought / response 事件不得把绿灯打回黄灯。
+- **`afterAgentResponse` 不是进行中**：它发生在模型写完回复之后，按本轮结束处理。
+
 ## 优先级
 
-同会话、跨会话都用同一条规则。菜单栏圆点取所有会话里最高优先级；悬浮灯每个会话一行。
+菜单栏圆点仍取所有会话里最高灯色：红 > 黄 > 绿 > 暗。绿不能盖红，黄不能盖红。
 
-1. `needs_you`
-2. `running`
-3. `done`
-4. `idle`
+悬浮灯每一行是一个会话，**排序与圆点不同**：
 
-绿不能盖红。黄不能盖红。新的黄可以盖已经冷却的绿。
+1. 先全部 `needs_you`
+2. 其余按最近一次 hook / plan 更新时间倒序
+
+这样刚做完变绿的当前聊天会排在上面，不会被另一个仓库里过期的黄灯（例如别人的 Plan 还停在 `in_progress`）挡住。
+
+一份 plan **只绑一个会话**。同一仓库开了两个聊天时，禁止两行都显示同一份 `4/6`：
+
+- 先按工作区路径 / 计划正文匹配候选会话
+- 已挂着这份 plan 的会话优先留着（粘性），除非它已经 `done`/`idle`、同时另有一个还在跑或等你
+- 否则挑灯色更紧急、再比最近 hook 时间的那一个
+- 没选中的会话必须摘掉 plan，只保留自己的灯色
+- `~/.cursor/plans/` 匹配不上任何会话时单独占一行，不要因为「最近活跃」贴到无关仓库
 
 ## 冷却
 
 - `done` 保持 `done_hold_seconds`（建议 30）后 → `idle`
 - `needs_you` **不自动变暗**，直到：你回到 Cursor 并出现新的 `prompt_submitted`，或你在菜单里「清除」
-- `running` 若 `stale_running_seconds`（建议 180）没有任何 hook / plan 更新 → `idle`，避免 Cursor 崩溃后黄灯假死
+- `running` 若 `stale_running_seconds`（建议 180）没有任何 **hook** 更新 → `idle`，避免 Cursor 崩溃后黄灯假死。plan 文件轮询刷新不得重置这条超时。
 
 ## Plan 进度：必须显示，但不是第五盏灯
 

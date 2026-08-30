@@ -37,6 +37,9 @@ struct SessionState: Equatable, Sendable {
             }
             transition(to: .running, reason: "tool_started", at: now, force: light == .needsYou)
         case .agentThinking:
+            if lastStopCompleted {
+                break
+            }
             if light != .needsYou {
                 transition(to: .running, reason: "agent_thinking", at: now)
             }
@@ -57,33 +60,48 @@ struct SessionState: Equatable, Sendable {
     }
 
     mutating func apply(plan document: PlanDocument, at now: Date) {
-        if let existing = plan, !existing.isAllComplete, document.progress.isAllComplete {
+        let next = document.progress
+        if plan == next {
             return
         }
-        plan = document.progress
+        plan = next
         awaitingPlanBuild = document.isAwaitingBuild && lastStopCompleted
-        lastEventAt = now
 
-        if document.progress.hasInProgress {
+        if next.hasInProgress {
+            if lastStopCompleted {
+                return
+            }
             if light != .needsYou {
                 transition(to: .running, reason: "plan_todo_active", at: now)
             }
+            lastEventAt = now
             return
         }
 
-        if document.progress.isAllComplete {
-            if light == .needsYou {
-                return
-            }
-            if light == .running && !lastStopCompleted {
+        if next.isAllComplete {
+            if light == .needsYou, reason != "awaiting_plan_build" {
                 return
             }
             transition(to: .done, reason: "plan_all_done", at: now)
+            lastEventAt = now
             return
         }
 
+        lastEventAt = now
         if awaitingPlanBuild, light != .running {
             transition(to: .needsYou, reason: "awaiting_plan_build", at: now)
+        }
+    }
+
+    mutating func dropPlan(at now: Date) {
+        let wasPlanDriven = reason == "plan_todo_active"
+        plan = nil
+        awaitingPlanBuild = false
+        guard wasPlanDriven else { return }
+        if lastStopCompleted {
+            transition(to: .done, reason: "turn_completed", at: now, force: true)
+        } else if light == .running {
+            transition(to: .idle, reason: "stale", at: now, force: true)
         }
     }
 
@@ -116,10 +134,6 @@ struct SessionState: Equatable, Sendable {
 
     private mutating func applyTurnCompleted(at now: Date) {
         if light == .needsYou, reason != "awaiting_plan_build" {
-            return
-        }
-        if plan?.hasInProgress == true {
-            transition(to: .running, reason: "plan_todo_active", at: now, force: true)
             return
         }
         if awaitingPlanBuild || plan.map(\.isAllComplete) == false && plan.map({ $0.total > 0 && $0.completed == 0 }) == true {
