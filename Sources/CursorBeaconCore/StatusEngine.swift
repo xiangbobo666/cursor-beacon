@@ -1,0 +1,272 @@
+import Foundation
+
+public struct StatusEngineConfig: Equatable, Sendable {
+    public var doneHold: TimeInterval
+    public var staleRunning: TimeInterval
+
+    public init(doneHold: TimeInterval = 30, staleRunning: TimeInterval = 180) {
+        self.doneHold = doneHold
+        self.staleRunning = staleRunning
+    }
+}
+
+public final class StatusEngine: @unchecked Sendable {
+    private let config: StatusEngineConfig
+    private let clock: () -> Date
+    private var sessions: [String: SessionState] = [:]
+    private var lastSessionID: String?
+
+    public init(config: StatusEngineConfig = StatusEngineConfig(), now: @escaping () -> Date = Date.init) {
+        self.config = config
+        self.clock = now
+    }
+
+    public var knownWorkspaceRoots: [String] {
+        Array(Set(sessions.values.flatMap(\.workspaceRoots))).sorted()
+    }
+
+    public func apply(_ event: BeaconEvent) {
+        let now = event.timestamp == .distantPast ? clock() : event.timestamp
+        let id = sessionID(for: event)
+        lastSessionID = id
+        var session = sessions[id] ?? SessionState(id: id, conversationID: event.conversationID)
+        session.apply(event, at: now)
+        sessions[id] = session
+    }
+
+    public func apply(plan document: PlanDocument) {
+        let now = clock()
+        let targets = resolvePlanTargets(document)
+        if targets.isEmpty, let fallback = lastSessionID {
+            var session = sessions[fallback] ?? SessionState(id: fallback)
+            session.apply(plan: document, at: now)
+            sessions[fallback] = session
+            return
+        }
+        apply(plans: [document])
+    }
+
+    public func apply(plans documents: [PlanDocument]) {
+        let now = clock()
+        let ranked = documents.sorted { lhs, rhs in
+            if lhs.progress.hasInProgress != rhs.progress.hasInProgress {
+                return lhs.progress.hasInProgress
+            }
+            if lhs.progress.isAllComplete != rhs.progress.isAllComplete {
+                return !lhs.progress.isAllComplete
+            }
+            return lhs.modifiedAt > rhs.modifiedAt
+        }
+
+        var chosen: [String: PlanDocument] = [:]
+        for document in ranked {
+            guard document.progress.total > 0 else { continue }
+            let targets = resolvePlanTargets(document)
+            if targets.isEmpty {
+                guard !isGlobalUserPlan(document.path), !document.progress.isAllComplete else { continue }
+                let id = "plan:\(document.path)"
+                var session = sessions[id] ?? SessionState(id: id)
+                session.apply(plan: document, at: now)
+                sessions[id] = session
+                continue
+            }
+            for id in targets {
+                if let existing = chosen[id], plan(existing, isBetterThan: document) {
+                    continue
+                }
+                chosen[id] = document
+            }
+        }
+
+        for (id, document) in chosen {
+            guard var session = sessions[id] else { continue }
+            session.apply(plan: document, at: now)
+            sessions[id] = session
+        }
+
+        let boundPaths = Set(chosen.values.map(\.path))
+        for key in Array(sessions.keys) where key.hasPrefix("plan:") {
+            if let path = sessions[key]?.plan?.path, boundPaths.contains(path) || isGlobalUserPlan(path) {
+                sessions.removeValue(forKey: key)
+            }
+        }
+    }
+
+    public func tick(now supplied: Date? = nil) {
+        let now = supplied ?? clock()
+        for key in Array(sessions.keys) {
+            guard var session = sessions[key] else { continue }
+            session.tick(now: now, config: config)
+            sessions[key] = session
+        }
+    }
+
+    public func clear() {
+        sessions.removeAll()
+        lastSessionID = nil
+    }
+
+    public func snapshot(at supplied: Date? = nil) -> BeaconSnapshot {
+        let now = supplied ?? clock()
+        let visible = sessions.values
+            .filter { session in
+                if session.light != .idle {
+                    return true
+                }
+                if let plan = session.plan, !plan.isAllComplete {
+                    return true
+                }
+                return false
+            }
+            .sorted { lhs, rhs in
+                if lhs.light.rank != rhs.light.rank {
+                    return lhs.light.rank > rhs.light.rank
+                }
+                return lhs.lastEventAt > rhs.lastEventAt
+            }
+
+        let primary = visible.first
+        let light = visible.map(\.light).max(by: { $0.rank < $1.rank }) ?? .idle
+        return BeaconSnapshot(
+            ts: ISO8601.string(from: now),
+            light: light,
+            reason: primary?.reason ?? "stale",
+            label: aggregateLabel(light: light, count: visible.count),
+            conversationID: primary?.conversationID,
+            plan: primary?.plan,
+            sessions: visible.map(\.snapshot)
+        )
+    }
+
+    private func aggregateLabel(light: Light, count: Int) -> String {
+        if count > 1 {
+            return "\(light.label) · \(count) 个会话"
+        }
+        return light.label
+    }
+
+    private func sessionID(for event: BeaconEvent) -> String {
+        if let id = event.conversationID, !id.isEmpty {
+            return id
+        }
+        return lastSessionID ?? "local"
+    }
+
+    private func resolvePlanTargets(_ document: PlanDocument) -> [String] {
+        let byPath = workspaceMatchingSessionIDs(for: document)
+        if !byPath.isEmpty {
+            return byPath
+        }
+        let byName = contentMatchingSessionIDs(for: document)
+        if !byName.isEmpty {
+            return byName
+        }
+        if isGlobalUserPlan(document.path) {
+            if let recent = mostRecentConversationID() {
+                return [recent]
+            }
+        }
+        return []
+    }
+
+    private func plan(_ lhs: PlanDocument, isBetterThan rhs: PlanDocument) -> Bool {
+        if lhs.progress.hasInProgress != rhs.progress.hasInProgress {
+            return lhs.progress.hasInProgress
+        }
+        if lhs.progress.isAllComplete != rhs.progress.isAllComplete {
+            return !lhs.progress.isAllComplete
+        }
+        return lhs.modifiedAt >= rhs.modifiedAt
+    }
+
+    private func workspaceMatchingSessionIDs(for document: PlanDocument) -> [String] {
+        sessions.values.compactMap { session in
+            session.workspaceRoots.contains { root in
+                isUsableWorkspaceRoot(root) && document.path.hasPrefix(root)
+            } ? session.id : nil
+        }
+    }
+
+    private func contentMatchingSessionIDs(for document: PlanDocument) -> [String] {
+        sessions.values.compactMap { session in
+            guard let name = session.workspaceName, isUsableWorkspaceName(name) else {
+                return nil
+            }
+            return planMentions(workspaceName: name, document: document) ? session.id : nil
+        }
+    }
+
+    private func mostRecentConversationID() -> String? {
+        sessions.values
+            .filter { $0.conversationID != nil && $0.light != .idle }
+            .max(by: { $0.lastEventAt < $1.lastEventAt })?.id
+    }
+
+    private func isGlobalUserPlan(_ path: String) -> Bool {
+        path.hasPrefix(BeaconPaths.userPlans.path)
+    }
+
+    private func isUsableWorkspaceRoot(_ root: String) -> Bool {
+        let url = URL(fileURLWithPath: root).standardizedFileURL
+        let home = BeaconPaths.home.standardizedFileURL
+        if url.path == home.path || url.path == "/" {
+            return false
+        }
+        if url.path == home.appendingPathComponent(".cursor").path {
+            return false
+        }
+        return isUsableWorkspaceName(url.lastPathComponent)
+    }
+
+    private func isUsableWorkspaceName(_ name: String) -> Bool {
+        let blocked: Set<String> = [
+            BeaconPaths.home.lastPathComponent.lowercased(),
+            "users",
+            "home",
+            "desktop",
+            "documents",
+            "downloads",
+        ]
+        return !blocked.contains(name.lowercased())
+    }
+
+    private func planMentions(workspaceName: String, document: PlanDocument) -> Bool {
+        let generic: Set<String> = ["workspace", "project", "source", "repo", "code"]
+        if generic.contains(workspaceName.lowercased()) {
+            return false
+        }
+        let haystack = document.searchText.lowercased()
+        let folder = workspaceName.lowercased()
+        if haystack.contains(folder) {
+            return true
+        }
+        let parts = folder.split { !$0.isLetter && !$0.isNumber }
+            .map(String.init)
+            .filter { $0.count > 2 && isUsableWorkspaceName($0) && !generic.contains($0) }
+        return parts.count >= 2 && parts.allSatisfy { haystack.contains($0) }
+    }
+}
+
+public enum BeaconEventCodec {
+    private static let decoder = JSONDecoder()
+    private static let encoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return encoder
+    }()
+
+    public static func decodeEvent(_ data: Data) throws -> BeaconEvent {
+        try decoder.decode(BeaconEvent.self, from: data)
+    }
+
+    public static func decodeEvent(line: String) throws -> BeaconEvent {
+        guard let data = line.data(using: .utf8) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "invalid utf8"))
+        }
+        return try decodeEvent(data)
+    }
+
+    public static func encodeSnapshot(_ snapshot: BeaconSnapshot) throws -> Data {
+        try encoder.encode(snapshot)
+    }
+}

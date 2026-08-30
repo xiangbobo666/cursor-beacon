@@ -1,0 +1,9 @@
+{
+  "conversation_id": "conv-fixture-1",
+  "generation_id": "gen-fixture-1",
+  "hook_event_name": "stop",
+  "cursor_version": "1.7.2",
+  "workspace_roots": ["/Users/example/project"],
+  "status": "completed",
+  "loop_count": 0
+}

@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/local/cursor-beacon/protocol/snapshot.schema.json",
+  "title": "cursor-beacon.snapshot.v1",
+  "description": "UI-facing snapshot produced by StatusEngine. HUD must render this object, not raw events.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["schema", "ts", "light", "reason"],
+  "properties": {
+    "schema": { "type": "string", "const": "cursor-beacon.snapshot.v1" },
+    "ts": { "type": "string" },
+    "light": { "type": "string", "enum": ["idle", "running", "done", "needs_you"] },
+    "reason": { "type": "string" },
+    "label": { "type": "string" },
+    "conversation_id": { "type": ["string", "null"] },
+    "plan": {
+      "type": ["object", "null"],
+      "required": ["name", "completed", "total"],
+      "properties": {
+        "path": { "type": "string" },
+        "name": { "type": "string" },
+        "completed": { "type": "integer", "minimum": 0 },
+        "total": { "type": "integer", "minimum": 0 },
+        "in_progress_count": { "type": "integer", "minimum": 0 },
+        "current_todo": { "type": ["string", "null"] }
+      }
+    },
+    "sessions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "light", "label"],
+        "properties": {
+          "id": { "type": "string" },
+          "light": { "type": "string", "enum": ["idle", "running", "done", "needs_you"] },
+          "reason": { "type": "string" },
+          "label": { "type": "string" },
+          "conversation_id": { "type": ["string", "null"] },
+          "workspace_name": { "type": ["string", "null"] },
+          "plan": { "type": ["object", "null"] }
+        }
+      }
+    }
+  }
+}

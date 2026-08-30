@@ -1,0 +1,12 @@
+---
+description: Keep Beacon docs, protocol, and implementation in sync
+alwaysApply: true
+---
+
+This repo is Cursor Beacon, a macOS HUD for Cursor IDE status.
+
+- Status changes belong in `docs/STATUS-MODEL.md` and `Sources/CursorBeaconCore/StatusEngine.swift`
+- Product scope changes belong in `docs/REQUIREMENTS.md`
+- Hook publisher must fail-open and must not write prompt or thinking text
+- Installing `~/.cursor/hooks.json` must merge; never overwrite the whole file
+- Do not parse Cursor `store.db` or use Accessibility scraping

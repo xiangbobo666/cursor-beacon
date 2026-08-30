@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/local/cursor-beacon/protocol/event.schema.json",
+  "title": "cursor-beacon.event.v1",
+  "description": "One envelope written by the hook publisher or plan watcher. Unknown fields must be ignored.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["schema", "ts", "source"],
+  "properties": {
+    "schema": {
+      "type": "string",
+      "const": "cursor-beacon.event.v1"
+    },
+    "ts": {
+      "type": "string",
+      "description": "ISO-8601 UTC timestamp"
+    },
+    "source": {
+      "type": "string",
+      "enum": ["hook", "plan"]
+    },
+    "conversation_id": {
+      "type": ["string", "null"]
+    },
+    "generation_id": {
+      "type": ["string", "null"]
+    },
+    "workspace_roots": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "hook_event": {
+      "type": ["string", "null"],
+      "description": "Cursor hook_event_name, e.g. preToolUse, stop"
+    },
+    "tool_name": {
+      "type": ["string", "null"]
+    },
+    "stop_status": {
+      "type": ["string", "null"],
+      "enum": ["completed", "aborted", "error", null]
+    },
+    "hint": {
+      "type": ["string", "null"],
+      "description": "Publisher-side classification for StatusEngine",
+      "enum": [
+        "prompt_submitted",
+        "tool_started",
+        "agent_thinking",
+        "ask_question",
+        "turn_completed",
+        "turn_failed",
+        "turn_aborted",
+        "session_ended",
+        "plan_changed",
+        null
+      ]
+    },
+    "plan_path": {
+      "type": ["string", "null"]
+    }
+  }
+}

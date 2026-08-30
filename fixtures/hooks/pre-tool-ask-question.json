@@ -1,0 +1,13 @@
+{
+  "conversation_id": "conv-fixture-1",
+  "generation_id": "gen-fixture-1",
+  "hook_event_name": "preToolUse",
+  "cursor_version": "1.7.2",
+  "workspace_roots": ["/Users/example/project"],
+  "tool_name": "AskQuestion",
+  "tool_input": {
+    "title": "REDACTED",
+    "questions": []
+  },
+  "tool_use_id": "tool-fixture-1"
+}

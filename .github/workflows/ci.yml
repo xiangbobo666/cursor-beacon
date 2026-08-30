@@ -1,0 +1,22 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Python hook tests
+        run: python3 -m unittest discover -s hooks/tests -v
+      - name: Three-state publisher
+        run: python3 scripts/verify-three-states.py
+      - name: Core probe
+        run: swift run CoreProbe
+      - name: Swift tests
+        run: swift test
+      - name: Build app bundle
+        run: ./scripts/build-app.sh
