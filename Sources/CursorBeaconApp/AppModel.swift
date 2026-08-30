@@ -84,7 +84,7 @@ final class AppModel: ObservableObject {
     }
 
     func clearStatus() {
-        engine.clear()
+        engine.clear(dismissing: latestPlans)
         publish()
     }
 

@@ -58,6 +58,8 @@ Cursor 经常不及时把 todo 写成 `completed`（后一步已完成、前一�
 - `done` 保持 `done_hold_seconds`（建议 30）后 → `idle`
 - `needs_you` **不自动变暗**，直到：你回到 Cursor 并出现新的 `prompt_submitted`，或你在菜单里「清除」
 - `running` 若 `stale_running_seconds`（建议 180）没有任何 **hook** 更新 → `idle`，避免 Cursor 崩溃后黄灯假死。plan 文件轮询刷新不得重置这条超时。
+- 菜单「清除状态」：立刻清空 HUD，并记住当前各 plan 的进度指纹。之后每秒扫盘时，**同一份没改过的计划不得再占一行**（这是「点了清除还停着 Stage 2 · 5/6」的原因）。todo 有变化才重新出现。
+- `idle` 会话即使 plan 未勾完也不显示。没有 Agent 在跑的过期计划不占灯面。
 
 ## Plan 进度：必须显示，但不是第五盏灯
 

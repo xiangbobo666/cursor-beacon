@@ -180,6 +180,14 @@ do {
     check(false, "hook install JSON: \(error)")
 }
 
+let dismiss = StatusEngine()
+let leftover = samplePlan([.completed, .inProgress, .pending])
+dismiss.apply(plan: leftover)
+dismiss.clear(dismissing: [leftover])
+dismiss.apply(plans: [leftover])
+check(dismiss.snapshot().light == .idle, "cleared plan does not come back unchanged")
+check(dismiss.snapshot().sessions.isEmpty, "cleared HUD has no leftover rows")
+
 if failed > 0 {
     fputs("\(failed) check(s) failed\n", stderr)
     exit(1)

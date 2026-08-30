@@ -187,6 +187,33 @@ final class StatusEngineTests: XCTestCase {
         XCTAssertEqual(engine.snapshot(at: now).light, .needsYou)
     }
 
+    func testClearDoesNotResurrectUnchangedPlan() {
+        let engine = StatusEngine()
+        let plan = samplePlan(statuses: [.completed, .inProgress, .pending])
+        engine.apply(plan: plan)
+        XCTAssertEqual(engine.snapshot().light, .running)
+        engine.clear(dismissing: [plan])
+        engine.apply(plans: [plan])
+        XCTAssertEqual(engine.snapshot().light, .idle)
+        XCTAssertTrue(engine.snapshot().sessions.isEmpty)
+
+        let updated = samplePlan(statuses: [.completed, .completed, .inProgress])
+        engine.apply(plans: [updated])
+        XCTAssertEqual(engine.snapshot().light, .running)
+        XCTAssertEqual(engine.snapshot().plan?.fractionText, "2/3")
+    }
+
+    func testIdleIncompletePlanIsHidden() {
+        var now = Date(timeIntervalSince1970: 1_000)
+        let engine = StatusEngine(config: StatusEngineConfig(doneHold: 1, staleRunning: 1)) { now }
+        engine.apply(plan: samplePlan(statuses: [.completed, .inProgress]))
+        XCTAssertEqual(engine.snapshot(at: now).light, .running)
+        now = now.addingTimeInterval(2)
+        engine.tick(now: now)
+        XCTAssertEqual(engine.snapshot(at: now).light, .idle)
+        XCTAssertTrue(engine.snapshot(at: now).sessions.isEmpty)
+    }
+
     func testClearResets() {
         let engine = StatusEngine()
         engine.apply(event(hint: .askQuestion, tool: "AskQuestion"))

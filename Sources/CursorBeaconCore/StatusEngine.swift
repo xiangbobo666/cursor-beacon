@@ -15,6 +15,7 @@ public final class StatusEngine: @unchecked Sendable {
     private let clock: () -> Date
     private var sessions: [String: SessionState] = [:]
     private var lastSessionID: String?
+    private var dismissedPlans: [String: String] = [:]
 
     public init(config: StatusEngineConfig = StatusEngineConfig(), now: @escaping () -> Date = Date.init) {
         self.config = config
@@ -62,6 +63,9 @@ public final class StatusEngine: @unchecked Sendable {
         var unmatchedIDs: Set<String> = []
         for document in ranked {
             guard document.progress.total > 0 else { continue }
+            if isDismissed(document) {
+                continue
+            }
             let targets = resolvePlanTargets(document)
             if targets.isEmpty {
                 guard !document.progress.isAllComplete else { continue }
@@ -111,7 +115,15 @@ public final class StatusEngine: @unchecked Sendable {
         }
     }
 
-    public func clear() {
+    public func clear(dismissing documents: [PlanDocument] = []) {
+        for session in sessions.values {
+            if let plan = session.plan, plan.total > 0 {
+                dismissedPlans[plan.path] = planToken(plan)
+            }
+        }
+        for document in documents where document.progress.total > 0 {
+            dismissedPlans[document.path] = planToken(document.progress)
+        }
         sessions.removeAll()
         lastSessionID = nil
     }
@@ -120,13 +132,7 @@ public final class StatusEngine: @unchecked Sendable {
         let now = supplied ?? clock()
         let visible = sessions.values
             .filter { session in
-                if session.light != .idle {
-                    return true
-                }
-                if let plan = session.plan, !plan.isAllComplete {
-                    return true
-                }
-                return false
+                session.light != .idle
             }
             .sorted { lhs, rhs in
                 let leftNeeds = lhs.light == .needsYou
@@ -198,6 +204,19 @@ public final class StatusEngine: @unchecked Sendable {
             }
             return lhs.lastEventAt < rhs.lastEventAt
         }?.id
+    }
+
+    private func isDismissed(_ document: PlanDocument) -> Bool {
+        guard let token = dismissedPlans[document.path] else { return false }
+        if token != planToken(document.progress) {
+            dismissedPlans.removeValue(forKey: document.path)
+            return false
+        }
+        return true
+    }
+
+    private func planToken(_ plan: PlanProgress) -> String {
+        "\(plan.completed)/\(plan.total)|\(plan.inProgressCount)|\(plan.currentTodo ?? "")"
     }
 
     private func plan(_ lhs: PlanDocument, isBetterThan rhs: PlanDocument) -> Bool {
