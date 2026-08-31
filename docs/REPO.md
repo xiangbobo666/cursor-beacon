@@ -6,7 +6,8 @@
 
 ```text
 cursor-beacon/
-├── README.md
+├── README.md                 # 中文（默认）
+├── README.en.md              # English
 ├── LICENSE
 ├── CONTRIBUTING.md
 ├── AGENTS.md                 # 给以后在本仓库里干活的 Agent

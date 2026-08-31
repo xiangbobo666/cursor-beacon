@@ -1,5 +1,7 @@
 # Cursor Beacon
 
+**中文** | [English](README.en.md)
+
 离开全屏 Cursor 也能看见任务状态的 macOS 悬浮信标。
 
 - **黄灯**：进行中
