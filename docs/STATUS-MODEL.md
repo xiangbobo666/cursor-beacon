@@ -18,13 +18,13 @@ needs_you   红        需要你介入
 | `prompt_submitted` | running | `beforeSubmitPrompt` |
 | `tool_started` | running | `preToolUse`（普通工具） |
 | `agent_thinking` | running | `afterAgentThought`（本轮尚未 `stop`） |
-| `plan_todo_active` | running | plan 有 `in_progress` **且本轮还没 stop** |
+| `plan_todo_active` | running | plan 有 `in_progress` **且本轮还没 stop**；无 conversation 的 plan 行全是 `pending` 时也用黄，避免 idle 被滤掉 |
 | `ask_question` | needs_you | `preToolUse` + `AskQuestion` |
 | `awaiting_plan_build` | needs_you | 推断：plan 新写完 + 最近 `stop=completed` + 无 `in_progress` |
 | `turn_failed` | needs_you | `stop=error` 或 `postToolUseFailure` |
 | `turn_aborted` | needs_you | `stop=aborted` |
 | `turn_completed` | done | `stop=completed` 或 `afterAgentResponse`。灯色以这一轮结束为准，不因 plan 里残留的 `in_progress` 继续亮黄 |
-| `plan_all_done` | done | 活动 plan 的 todo 全是 `completed` |
+| `plan_all_done` | done | 活动 plan 的 todo 全是 `completed`。**必须从黄降到绿**（force），不能因为 `running` 优先级更高而钉在黄灯上 |
 | `stale` | idle | 超过 `idle_after_seconds` 没有新事件 |
 
 Cursor 经常不及时把 todo 写成 `completed`（后一步已完成、前一步仍 `in_progress` 也很常见）。因此：
@@ -33,6 +33,7 @@ Cursor 经常不及时把 todo 写成 `completed`（后一步已完成、前一�
 - **进度跟 plan 文件**：`4/6` 和当前步骤标题仍读 markdown。文件没写完，数字可以暂时落后，但灯必须反映「这一轮停了」。
 - **`afterAgentThought` 不能复活已 stop 的会话**。收尾阶段的 thought / response 事件不得把绿灯打回黄灯。
 - **`afterAgentResponse` 不是进行中**：它发生在模型写完回复之后，按本轮结束处理。
+- **`plan_all_done` 必须从黄降到绿**：todo 全部 `completed` 时强制切到 `done`。AskQuestion / 失败的红灯仍不冲掉。
 
 ## 优先级
 
@@ -54,6 +55,8 @@ Cursor 经常不及时把 todo 写成 `completed`（后一步已完成、前一�
 - 否则在可认领的候选里挑灯色更紧急、再比最近 hook 时间的那一个
 - 没选中的会话必须摘掉 plan，只保留自己的灯色
 - `~/.cursor/plans/` 匹配不上任何会话时：字典里**一个 hook 会话都没有**（没装 hook）才单独占一行。只要见过聊天——哪怕已经 `idle`——磁盘上留下的旧 `in_progress`（例如 Stage 2 的 `visual-gate`）**不得**再造假行。别的任务跑完变暗之后，也不能把 `5/6` 抬回来。只有这份文件是某次会话开始之后才写的，才允许以计划名单独成行
+- unmatched 只对**已经展示过的**那份文件，勾完触发一次 `plan_all_done` 绿灯；没上过 HUD 的 completed 文件仍不造行
+- 无 conversation 的新鲜 plan 行：`pending` / `in_progress` 用黄（不要红，以免菜单栏盖过旁边真正在跑的会话）；`idle` 不占灯面
 
 ## 冷却
 

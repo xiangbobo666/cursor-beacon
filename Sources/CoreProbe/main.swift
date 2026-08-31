@@ -96,6 +96,21 @@ check(planEngine.snapshot().light == .done, "stop while todos remain -> done")
 let responseHint = BeaconEvent.inferHint(hookEvent: "afterAgentResponse", toolName: nil, stopStatus: nil)
 check(responseHint == .turnCompleted, "afterAgentResponse infers done")
 
+let completeEngine = StatusEngine()
+completeEngine.apply(event(.promptSubmitted))
+completeEngine.apply(plan: samplePlan([.completed, .inProgress, .pending]))
+completeEngine.apply(plan: samplePlan([.completed, .completed, .completed]))
+check(completeEngine.snapshot().light == .done, "plan all complete -> done")
+check(completeEngine.snapshot().reason == "plan_all_done", "plan all complete reason")
+check(completeEngine.snapshot().plan?.fractionText == "3/3", "plan all complete fraction")
+
+let noHookDone = StatusEngine()
+noHookDone.apply(plan: samplePlan([.completed, .inProgress]))
+check(noHookDone.snapshot().light == .running, "no-hook in_progress -> running")
+noHookDone.apply(plan: samplePlan([.completed, .completed]))
+check(noHookDone.snapshot().light == .done, "no-hook plan all complete -> done")
+check(noHookDone.snapshot().reason == "plan_all_done", "no-hook plan all complete reason")
+
 let buildEngine = StatusEngine()
 buildEngine.apply(event(.turnCompleted, stop: .completed))
 buildEngine.apply(plan: samplePlan([.pending, .pending]))
@@ -200,6 +215,26 @@ check(leftoverSnap.sessions.count == 1, "stale Stage 2 does not add a fake row")
 check(leftoverSnap.sessions.first?.conversationID == "fresh", "only the live chat remains")
 check(leftoverSnap.plan == nil, "stale unmatched Stage 2 is hidden while a chat runs")
 check(!leftoverSnap.sessions.contains(where: { $0.plan?.name == "Stage 2 Controller" }), "Stage 2 leftover is not on HUD")
+
+let freshNow = Date(timeIntervalSince1970: 13_000)
+let freshEngine = StatusEngine { freshNow }
+freshEngine.apply(event(.promptSubmitted, at: freshNow, conversationID: "other", workspace: "/tmp/unrelated-app"))
+let brandNew = PlanDocument(
+    path: "/Users/someone/.cursor/plans/brand_new.plan.md",
+    name: "Brand New",
+    todos: [
+        PlanTodo(id: "a", content: "one", status: .pending),
+        PlanTodo(id: "b", content: "two", status: .pending),
+    ],
+    modifiedAt: freshNow.addingTimeInterval(1),
+    overview: "something else",
+    searchText: "Brand New something else"
+)
+freshEngine.apply(plans: [brandNew])
+let freshSnap = freshEngine.snapshot(at: freshNow)
+check(freshSnap.sessions.contains(where: { $0.plan?.name == "Brand New" && $0.light == .running }), "fresh unmatched pending plan stands alone")
+check(freshSnap.sessions.first { $0.conversationID == "other" }?.plan == nil, "fresh unmatched plan does not bind to unrelated chat")
+check(freshSnap.light == .running, "fresh unmatched beside running stays yellow")
 
 var afterDone = Date(timeIntervalSince1970: 50_000)
 let afterEngine = StatusEngine(config: StatusEngineConfig(doneHold: 30, staleRunning: 180)) { afterDone }

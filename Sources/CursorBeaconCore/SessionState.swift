@@ -17,6 +17,11 @@ struct SessionState: Equatable, Sendable {
         workspaceRoots.first.map { URL(fileURLWithPath: $0).lastPathComponent }
     }
 
+    /// File-only HUD row (`plan:<path>`), not a Cursor conversation.
+    private var isPlanOnly: Bool {
+        conversationID == nil && id.hasPrefix("plan:")
+    }
+
     mutating func apply(_ event: BeaconEvent, at now: Date) {
         if startedAt == .distantPast {
             startedAt = now
@@ -92,7 +97,7 @@ struct SessionState: Equatable, Sendable {
             if light == .needsYou, reason != "awaiting_plan_build" {
                 return
             }
-            transition(to: .done, reason: "plan_all_done", at: now)
+            transition(to: .done, reason: "plan_all_done", at: now, force: true)
             lastEventAt = now
             return
         }
@@ -100,6 +105,8 @@ struct SessionState: Equatable, Sendable {
         lastEventAt = now
         if awaitingPlanBuild, light != .running {
             transition(to: .needsYou, reason: "awaiting_plan_build", at: now)
+        } else if isPlanOnly, document.isAwaitingBuild, light != .needsYou {
+            transition(to: .running, reason: "plan_todo_active", at: now)
         }
     }
 

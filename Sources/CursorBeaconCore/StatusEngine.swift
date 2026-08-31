@@ -69,9 +69,14 @@ public final class StatusEngine: @unchecked Sendable {
             }
             let targets = resolvePlanTargets(document)
             if targets.isEmpty {
-                guard !document.progress.isAllComplete else { continue }
-                guard shouldSurfaceUnmatchedPlan(document) else { continue }
                 let id = "plan:\(document.path)"
+                if document.progress.isAllComplete {
+                    // Leftover 6/6 must not invent a row. A plan already on the HUD
+                    // may complete in place and flash plan_all_done once.
+                    guard sessions[id] != nil else { continue }
+                } else {
+                    guard shouldSurfaceUnmatchedPlan(document) else { continue }
+                }
                 unmatchedIDs.insert(id)
                 var session = sessions[id] ?? SessionState(id: id)
                 session.apply(plan: document, at: now)

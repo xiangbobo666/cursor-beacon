@@ -178,7 +178,7 @@ final class StatusEngineTests: XCTestCase {
     }
 
     func testFreshUnmatchedPlanCanStandAloneBesideLiveSession() {
-        var now = Date(timeIntervalSince1970: 13_000)
+        let now = Date(timeIntervalSince1970: 13_000)
         let engine = StatusEngine { now }
         engine.apply(event(hint: .promptSubmitted, ts: now, conversation: "other", workspace: "/tmp/unrelated-app"))
         let fresh = PlanDocument(
@@ -194,8 +194,12 @@ final class StatusEngineTests: XCTestCase {
         )
         engine.apply(plans: [fresh])
         let snapshot = engine.snapshot(at: now)
-        XCTAssertTrue(snapshot.sessions.contains { $0.plan?.name == "Brand New" })
+        let brandNew = snapshot.sessions.first { $0.plan?.name == "Brand New" }
+        XCTAssertNotNil(brandNew)
+        XCTAssertEqual(brandNew?.light, .running)
+        XCTAssertEqual(snapshot.sessions.first { $0.conversationID == "other" }?.light, .running)
         XCTAssertNil(snapshot.sessions.first { $0.conversationID == "other" }?.plan)
+        XCTAssertEqual(snapshot.light, .running)
     }
 
     func testGenericWorkspaceFolderIsNotUsedAsTitle() {
